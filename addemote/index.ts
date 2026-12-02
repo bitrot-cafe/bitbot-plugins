@@ -20,6 +20,25 @@ const CANCEL = '❌';
 const PAGE_SIZE = NUMBERS.length;
 const IDLE_TIMEOUT_MS = 2 * 60 * 1000; // menu closes after this long without input
 
+// Fluxer's built-in emoji limits. An instance publishes only the rules that differ from its defaults (and a
+// hash naming the defaults it uses), so these are the fallback. Sources in fluxerapp/fluxer:
+// packages/limits/src/LimitDefaults.ts (size), packages/constants/src/AssetFormatPolicy.ts (dimensions,
+// hardcoded in upload validation: not configurable per instance).
+const EMOJI_MAX_SIZE = 512 * 1024;
+const DEFAULTS_HASH = '6hiv7l'; // the defaultsHash EMOJI_MAX_SIZE was copied from
+const EMOJI_DIMENSIONS = { min: 32, max: 512 };
+let warnedHash = false;
+
+/** The largest emoji file this guild accepts, from the instance's current limits (one small request). */
+async function maxEmojiBytes(message: Message, guildFeatures: readonly string[]) {
+  const { limits } = await message.client.fetchInstance();
+  if (limits.defaultsHash && limits.defaultsHash !== DEFAULTS_HASH && !warnedHash) {
+    warnedHash = true;
+    log.warn(`The instance's limit defaults changed (hash ${limits.defaultsHash}, expected ${DEFAULTS_HASH}); EMOJI_MAX_SIZE may be stale`);
+  }
+  return bot.resolveLimit(limits, 'emoji_max_size', EMOJI_MAX_SIZE, guildFeatures);
+}
+
 // Gateway emoji names may drop the variation selector (U+FE0F); compare without it.
 const same = (a: string | null | undefined, b: string) => (a ?? '').replace(/\uFE0F/g, '') === b.replace(/\uFE0F/g, '');
 
@@ -71,11 +90,11 @@ async function optimize(input: Buffer, maxBytes: number): Promise<Buffer> {
   const meta = await sharp(input, { animated: true }).metadata();
   const frameHeight = meta.pageHeight ?? meta.height!;
   const animated = (meta.pages ?? 1) > 1;
-  let scale = Math.min(1, bot.limits.emojiDimensions.max / Math.max(meta.width!, frameHeight));
+  let scale = Math.min(1, EMOJI_DIMENSIONS.max / Math.max(meta.width!, frameHeight));
 
   while (true) {
-    const width = Math.max(bot.limits.emojiDimensions.min, Math.round(meta.width! * scale));
-    const height = Math.max(bot.limits.emojiDimensions.min, Math.round(frameHeight * scale));
+    const width = Math.max(EMOJI_DIMENSIONS.min, Math.round(meta.width! * scale));
+    const height = Math.max(EMOJI_DIMENSIONS.min, Math.round(frameHeight * scale));
     for (const quality of [90, 75, 60, 45, 30]) {
       const out = await sharp(input, { animated: true })
         .resize(width, height, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
@@ -83,7 +102,7 @@ async function optimize(input: Buffer, maxBytes: number): Promise<Buffer> {
         .toBuffer();
       if (out.length <= maxBytes) return out;
     }
-    if (width === bot.limits.emojiDimensions.min && height === bot.limits.emojiDimensions.min) {
+    if (width === EMOJI_DIMENSIONS.min && height === EMOJI_DIMENSIONS.min) {
       throw new Error(`Couldn't compress below ${Math.round(maxBytes / 1024)} KiB.`);
     }
     scale *= 0.8;
@@ -166,7 +185,7 @@ function previewEmbed(p: Prepared, maxBytes: number) {
 async function prepare(message: Message, emote: Emote, doSplit: boolean): Promise<{ prepared: Prepared; maxBytes: number }> {
   const guild = await message.resolveGuild();
   if (!guild) throw new Error('Not in a guild.');
-  const maxBytes = bot.limits.get(await bot.limits.fetch(message.client), 'emoji_max_size', guild.features);
+  const maxBytes = await maxEmojiBytes(message, guild.features);
 
   const res = await fetch(emoteImageUrl(emote));
   if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
