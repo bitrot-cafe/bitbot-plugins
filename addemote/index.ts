@@ -180,13 +180,14 @@ function previewEmbed(p: Prepared, maxBytes: number) {
     .setTitle(`Preview: ${p.emote.name}`)
     .setURL(emotePageUrl(p.emote))
     .setImage(emoteImageUrl(p.emote))
-    .addFields(
-      {
-        name: names.length > 1 ? `Will be added as ${names.length} emoji` : 'Will be added as',
-        value: names.map((n, i) => `\`:${n}:\` — ${Math.round(p.parts[i].length / 1024)} KiB`).join('\n'),
-      },
-      { name: 'Size limit', value: `${Math.round(maxBytes / 1024)} KiB per emoji`, inline: true },
-      { name: 'Animated', value: p.emote.animated ? 'yes' : 'no', inline: true },
+    // In the description, not fields: Fluxer packs fields (and inline columns) with no gap between them.
+    .setDescription(
+      [
+        names.length > 1 ? `**Will be added as ${names.length} emoji**` : '**Will be added as**',
+        ...names.map((n, i) => `\`:${n}:\` · ${Math.round(p.parts[i].length / 1024)} KiB`),
+        '',
+        `Limit ${Math.round(maxBytes / 1024)} KiB per emoji · ${p.emote.animated ? 'animated' : 'static'}`,
+      ].join('\n'),
     )
     .setFooter({ text: `${ADD} add   ${RENAME} rename   ${CANCEL} cancel` });
 }
