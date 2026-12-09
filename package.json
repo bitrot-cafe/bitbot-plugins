@@ -8,7 +8,7 @@
     "test": "node --import tsx --test '*/**/*.test.ts'"
   },
   "devDependencies": {
-    "@fluxerjs/core": "^3.3.0",
+    "@fluxerjs/core": "^3.5.0",
     "@types/node": "^22.20.5",
     "tsx": "4.23.15",
     "typescript": "^7.0.2"

@@ -177,10 +177,10 @@ const plugin: PluginFactory = (bot) => {
   const syncCmd: Command = {
     name: 'sync',
     description: 'Run a reconcile now and report what it did.',
-    run: async (message) => {
+    run: async (ctx) => {
       const r = await reconcile('manual');
-      if (r.aborted) return message.reply(`Reconcile aborted, no changes made: ${r.aborted}`);
-      return message.reply(
+      if (r.aborted) return ctx.reply(`Reconcile aborted, no changes made: ${r.aborted}`);
+      return ctx.reply(
         `${cfg.dryRun ? '**Dry run.** ' : ''}Checked ${r.managed} ${target!.name} accounts against ${r.members} members: ` +
           `${r.suspend} to disable, ${r.restore} to re-enable, ${r.adminDisabled} disabled by an admin (left alone).`,
       );
@@ -191,11 +191,12 @@ const plugin: PluginFactory = (bot) => {
     name: 'check',
     description: 'Compare one user\'s role with their account state.',
     usage: '<@user|id>',
-    run: async (message, [arg], _rest, ctx) => {
+    run: async (ctx) => {
+      const [arg] = ctx.args;
       const uid = arg ? (fluxer.parseUserMention(arg) ?? (/^\d+$/.test(arg) ? arg : null)) : null;
       const prefix = ctx.prefix;
       if (!uid) return ctx.usage();
-      if (!target) return message.reply(`Access sync isn't configured (missing ${missingList()}); see \`${prefix}admin config access-sync\`.`);
+      if (!target) return ctx.reply(`Access sync isn't configured (missing ${missingList()}); see \`${prefix}admin config access-sync\`.`);
       const guild = await centralGuild();
       const member = guild ? await guild.members.fetch(uid).catch(() => null) : null;
       const want = member ? hasRole(member) : false;
@@ -211,7 +212,7 @@ const plugin: PluginFactory = (bot) => {
       } catch (error) {
         state = `couldn't read it: ${(error as Error).message}`;
       }
-      return message.reply(
+      return ctx.reply(
         [
           `**${await username(uid)}** (\`${uid}\`)`,
           `Central: ${member ? (want ? 'member, has the role' : 'member, no role') : 'not a member'}`,

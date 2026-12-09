@@ -1,13 +1,14 @@
 {
   "name": "bitbot-plugin-access-sync",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Disables Nextcloud accounts when the Central access role is lost, and re-enables them when it returns.",
   "author": "UVClay",
   "repository": "https://github.com/bitrot-cafe/bitbot-plugins",
   "bitbot": {
-    "api": "0.4",
+    "api": "0.6",
+    "fluxer": "3",
     "id": "access-sync",
     "title": "Access Sync",
     "config": {

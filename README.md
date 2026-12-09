@@ -32,16 +32,18 @@ A plugin is a folder with a `package.json` that has a `"bitbot"` object (its id,
 settings, roles) and an `index.ts` that default-exports a factory, `(bot) => ({ commands, setup?, stop? })`.
 Use `whoami/` as a template; bitbot's README ("Writing a plugin") has the full format. A plugin imports
 **types only** from the bot and from `@fluxerjs/core`. At runtime everything comes from the `bot` object
-(`bot.fluxer`, `bot.prefixFor`, `bot.config`, `bot.store`, `bot.log`, ...). For bad input,
-`return ctx.usage()` (the 4th argument to `run`): it replies with the command's standard usage line and the
-use isn't charged to the cooldown.
+(`bot.fluxer`, `bot.prefixFor`, `bot.config`, `bot.store`, `bot.log`, ...). A command's `run(ctx)` gets
+a context: what was typed (`ctx.args`, `ctx.rest`), who and where (`ctx.user`, `ctx.guild()`, ...) and how
+to answer (`ctx.reply`, `ctx.dm`, ...). For bad input, `return ctx.usage()`: it replies with the command's
+standard usage line and the use isn't charged to the cooldown.
 
 - **Dependencies:** list them in the plugin's `package.json` and commit its `package-lock.json`. The bot
   installs only what root approved, with install scripts off (`"allowScripts"` lists the exceptions), and
   refuses git dependencies.
-- **Declare the bot API version** the plugin needs: `"bitbot": { "api": "0.4", ... }` (the bot's own
-  major.minor; while the bot is on 0.x, plugins may need updating with any release). Incompatible plugins
-  aren't loaded, and undeclared ones load with a warning. See bitbot's README, "Plugin API versions".
+- **Declare the bot API version and the fluxer.js versions** the plugin works with:
+  `"bitbot": { "api": "0.6", "fluxer": "3", ... }`. `api` is the bot's own major.minor (while the bot is on
+  0.x, plugins may need updating with any release); `fluxer` is a semver range, and required. Incompatible
+  plugins aren't loaded. See bitbot's README, "Plugin API versions".
 - **Command names and ids must be unique** across every plugin the bot loads. If two plugins claim the
   same command, or share an id, the bot disables **both**, so the clash gets noticed.
 - **Never write into the plugin's own folder:** the bot resets repo clones on every start.

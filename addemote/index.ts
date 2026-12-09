@@ -2,7 +2,7 @@
 // Quick-and-dirty plugin; refactor later.
 import type { Message } from '@fluxerjs/core';
 import sharp from 'sharp';
-import type { BotAPI, Command, Logger, PluginFactory } from 'bitbot';
+import type { BotAPI, Command, CommandContext, Logger, PluginFactory } from 'bitbot';
 
 // Filled in by the factory below (the bot passes its helpers in at load time).
 let bot: BotAPI;
@@ -30,8 +30,8 @@ const EMOJI_DIMENSIONS = { min: 32, max: 512 };
 let warnedHash = false;
 
 /** The largest emoji file this guild accepts, from the instance's current limits (one small request). */
-async function maxEmojiBytes(message: Message, guildFeatures: readonly string[]) {
-  const { limits } = await message.client.fetchInstance();
+async function maxEmojiBytes(ctx: CommandContext, guildFeatures: readonly string[]) {
+  const { limits } = await ctx.client.fetchInstance();
   if (limits.defaultsHash && limits.defaultsHash !== DEFAULTS_HASH && !warnedHash) {
     warnedHash = true;
     log.warn(`The instance's limit defaults changed (hash ${limits.defaultsHash}, expected ${DEFAULTS_HASH}); EMOJI_MAX_SIZE may be stale`);
@@ -192,12 +192,12 @@ function previewEmbed(p: Prepared, maxBytes: number) {
 }
 
 /** Download, optionally split, and compress to the instance's limit. */
-async function prepare(message: Message, emote: Emote, doSplit: boolean): Promise<{ prepared: Prepared; maxBytes: number }> {
-  const guild = await message.resolveGuild();
+async function prepare(ctx: CommandContext, emote: Emote, doSplit: boolean): Promise<{ prepared: Prepared; maxBytes: number }> {
+  const guild = await ctx.guild();
   if (!guild) throw new Error('Not in a guild.');
-  const maxBytes = await maxEmojiBytes(message, guild.features);
+  const maxBytes = await maxEmojiBytes(ctx, guild.features);
 
-  const res = await fetch(emoteImageUrl(emote));
+  const res = await fetch(emoteImageUrl(emote), { signal: ctx.signal });
   if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
   const original = Buffer.from(await res.arrayBuffer());
 
@@ -208,8 +208,8 @@ async function prepare(message: Message, emote: Emote, doSplit: boolean): Promis
   return { prepared: { emote, parts, baseName: emojiName(emote.name) }, maxBytes };
 }
 
-async function upload(message: Message, p: Prepared): Promise<string> {
-  const guild = await message.resolveGuild();
+async function upload(ctx: CommandContext, p: Prepared): Promise<string> {
+  const guild = await ctx.guild();
   if (!guild) throw new Error('Not in a guild.');
   const names = partNames(p);
   const created: string[] = [];
@@ -217,7 +217,7 @@ async function upload(message: Message, p: Prepared): Promise<string> {
     const emoji = await guild.createEmoji({
       name: names[i],
       image: `data:image/webp;base64,${part.toString('base64')}`,
-      reason: `!addemote by ${message.author.username} (7tv ${p.emote.id})`,
+      reason: `!addemote by ${ctx.user.username} (7tv ${p.emote.id})`,
     });
     created.push(`<${p.emote.animated ? 'a' : ''}:${emoji.name}:${emoji.id}> \`:${emoji.name}:\``);
   }
@@ -235,17 +235,18 @@ const addemote: Command = {
   usage: '<search> [source]',
   botPermissions: ['EmbedLinks', 'AddReactions', 'ManageMessages', 'CreateExpressions'],
   userPermissions: ['CreateExpressions'],
-  run: async (message, args, _rest, ctx) => {
-    const [query, sourceName = '7tv'] = args;
-    if (!message.guildId) return message.reply('This only works in a server.');
+  run: async (ctx) => {
+    const [query, sourceName = '7tv'] = ctx.args;
+    if (ctx.isDM) return ctx.reply('This only works in a server.');
     if (!query) return ctx.usage('Sources: 7tv');
     const source = SOURCES[sourceName.toLowerCase()];
     if (!source) return ctx.usage(`Unknown source "${sourceName}". Sources: ${Object.keys(SOURCES).join(', ')}`);
 
+    await ctx.typing().catch(() => {});
     const results = await source(query);
-    if (results.length === 0) return message.reply(`No emotes found for "${query}".`);
+    if (results.length === 0) return ctx.reply(`No emotes found for "${query}".`);
 
-    const client = message.client;
+    const client = ctx.client;
     const pages = Math.ceil(results.length / PAGE_SIZE);
     let page = 0;
     // Menu steps: browse the list -> (wide emotes) keep/split -> preview (rename) -> upload
@@ -255,13 +256,14 @@ const addemote: Command = {
     let maxBytes = 0;
     let busy = false;
 
-    const menu = await message.reply({ embeds: listEmbeds(results, page, query, sourceName) });
+    const menu = await ctx.reply({ embeds: listEmbeds(results, page, query, sourceName) });
     await setReactions(menu, [PREV, NEXT, ...NUMBERS, CANCEL]);
 
     // Raw events instead of ReactionCollector: the collector ignores the same user pressing the
     // same emoji twice, which breaks paging.
     let idle: NodeJS.Timeout;
     const stopListening = () => {
+      ctx.signal.removeEventListener('abort', onAbort); // the signal outlives this menu
       client.off(bot.fluxer.Events.MessageReactionAdd, onReaction);
       client.off(bot.fluxer.Events.MessageReactionAddMany, onReactionMany);
       client.off(bot.fluxer.Events.MessageCreate, onMessage);
@@ -272,6 +274,7 @@ const addemote: Command = {
       await menu.removeAllReactions().catch(() => {});
       await menu.edit({ content, embeds: [] }).catch(() => {});
     };
+    const onAbort = () => void close('Closed: the bot is restarting.');
     const resetIdle = () => {
       clearTimeout(idle);
       idle = setTimeout(() => close('Timed out.'), IDLE_TIMEOUT_MS);
@@ -281,7 +284,7 @@ const addemote: Command = {
       await menu.removeAllReactions().catch(() => {});
       await menu.edit({ content: `Preparing **${emote.name}**…`, embeds: [] });
       try {
-        ({ prepared, maxBytes } = await prepare(message, emote, doSplit));
+        ({ prepared, maxBytes } = await prepare(ctx, emote, doSplit));
       } catch (error) {
         log.error('prepare failed', error, { emote: emote.id });
         return close(`Couldn't prepare **${emote.name}**: ${(error as Error).message}`);
@@ -296,7 +299,7 @@ const addemote: Command = {
       await menu.removeAllReactions().catch(() => {});
       await menu.edit({ content: `Adding **${p.baseName}**…`, embeds: [] });
       try {
-        await menu.edit({ content: `Added:\n${await upload(message, p)}`, embeds: [] });
+        await menu.edit({ content: `Added:\n${await upload(ctx, p)}`, embeds: [] });
       } catch (error) {
         log.error('upload failed', error, { emote: p.emote.id });
         await menu.edit({ content: `Failed to add **${p.baseName}**: ${(error as Error).message}`, embeds: [] });
@@ -304,7 +307,7 @@ const addemote: Command = {
     };
 
     async function onReaction(payload: { messageId: string; userId: string; emoji: { name: string | null } }) {
-      if (payload.messageId !== menu.id || payload.userId !== message.author.id) return;
+      if (payload.messageId !== menu.id || payload.userId !== ctx.user.id) return;
       const emoji = payload.emoji.name;
       menu.removeReaction(emoji ?? '', payload.userId).catch(() => {}); // lets the same button be pressed again
       if (busy) return;
@@ -347,10 +350,10 @@ const addemote: Command = {
     // Rename: the author's next message in this channel is the new name.
     async function onMessage(reply: Message) {
       if (step !== 'rename' || !prepared) return;
-      if (reply.channelId !== message.channelId || reply.author.id !== message.author.id) return;
+      if (reply.channelId !== ctx.channelId || reply.author.id !== ctx.user.id) return;
       resetIdle();
       const raw = reply.content.trim();
-      if (raw.startsWith(bot.prefixFor(message.guildId))) return; // a command, not a name
+      if (raw.startsWith(ctx.prefix)) return; // a command, not a name
       reply.delete().catch(() => {}); // keep the channel tidy; needs Manage messages
       if (!/^[A-Za-z0-9_]{2,32}$/.test(raw)) {
         await menu.edit({ content: `"${raw}" isn't a valid name. Use letters, numbers and underscores, 2–32 characters. Try again:` });
@@ -369,6 +372,8 @@ const addemote: Command = {
     client.on(bot.fluxer.Events.MessageReactionAdd, onReaction);
     client.on(bot.fluxer.Events.MessageReactionAddMany, onReactionMany);
     client.on(bot.fluxer.Events.MessageCreate, onMessage);
+    // The bot is stopping: close the menu rather than leave it looking usable.
+    ctx.signal.addEventListener('abort', onAbort, { once: true });
     resetIdle();
   },
 };

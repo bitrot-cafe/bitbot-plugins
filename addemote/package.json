@@ -1,6 +1,6 @@
 {
   "name": "bitbot-plugin-addemote",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Search 7TV and add emotes to the guild, with compression, splitting for wide emotes, and a rename step.",
@@ -10,7 +10,8 @@
     "sharp": "^0.35.5"
   },
   "bitbot": {
-    "api": "0.5",
+    "api": "0.6",
+    "fluxer": "3",
     "id": "addemote",
     "title": "Add Emote"
   }
