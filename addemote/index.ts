@@ -8,7 +8,7 @@ import type { BotAPI, Command, Logger, PluginFactory } from 'bitbot';
 let bot: BotAPI;
 let log: Logger;
 
-type Emote = { id: string; name: string; animated: boolean; owner: string; width: number; height: number };
+type Emote = { id: string; name: string; animated: boolean; owner: string; url: string; width: number; height: number };
 
 const PREV = '◀️';
 const NEXT = '▶️';
@@ -44,35 +44,45 @@ const same = (a: string | null | undefined, b: string) => (a ?? '').replace(/\uF
 
 // ---- 7TV ----------------------------------------------------------------------------------------
 
+// The v4 API, as the website uses: v3 is legacy and ignores its sort (results come back newest first).
 async function search7tv(query: string): Promise<Emote[]> {
-  const res = await fetch('https://7tv.io/v3/gql', {
+  const res = await fetch('https://7tv.io/v4/gql', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
       query: `query($q: String!) {
-        emotes(query: $q, page: 1, limit: 50, sort: {value: "popularity", order: DESCENDING}) {
-          items { id name animated owner { display_name } host { files { name width height } } }
-        }
+        emotes { search(query: $q, page: 1, perPage: 50, sort: {sortBy: TOP_ALL_TIME, order: DESCENDING}) {
+          items { id defaultName flags { animated } owner { mainConnection { platformDisplayName } }
+                  images { url mime scale width height } }
+        } }
       }`,
       variables: { q: query },
     }),
   });
   if (!res.ok) throw new Error(`7TV search failed: HTTP ${res.status}`);
   const json: any = await res.json();
-  return (json.data?.emotes?.items ?? []).map((e: any) => {
-    const file = e.host.files.find((f: any) => f.name === '4x.webp') ?? e.host.files.at(-1);
-    return {
-      id: e.id,
-      name: e.name,
-      animated: e.animated,
-      owner: e.owner?.display_name ?? 'unknown',
-      width: file?.width ?? 128,
-      height: file?.height ?? 128,
-    };
+  if (json.errors?.length) throw new Error(`7TV search failed: ${json.errors[0].message}`);
+  return (json.data?.emotes?.search?.items ?? []).flatMap((e: any): Emote[] => {
+    // The largest full (not _static) webp: 4x when it exists.
+    const image = (e.images ?? [])
+      .filter((i: any) => i.mime === 'image/webp' && !/_static\./.test(i.url))
+      .sort((a: any, b: any) => b.scale - a.scale)[0];
+    if (!image) return []; // still processing
+    return [
+      {
+        id: e.id,
+        name: e.defaultName,
+        animated: Boolean(e.flags?.animated),
+        owner: e.owner?.mainConnection?.platformDisplayName ?? 'unknown',
+        url: image.url,
+        width: image.width,
+        height: image.height,
+      },
+    ];
   });
 }
 
-const emoteImageUrl = (e: Emote) => `https://cdn.7tv.app/emote/${e.id}/4x.webp`;
+const emoteImageUrl = (e: Emote) => e.url;
 const emotePageUrl = (e: Emote) => `https://7tv.app/emotes/${e.id}`;
 
 const SOURCES: Record<string, (query: string) => Promise<Emote[]>> = {
