@@ -8,10 +8,9 @@ import { decide, maxSuspensions, memberListProblem, plan, type Verdict } from '.
 
 // ---- Config (declared settings: stored in the bot's database, editable with !admin config access-sync) --
 
-// Declared in package.json ("bitbot.config"). Each can be pinned by an env variable named
-// ACCESS_SYNC_<KEY> (e.g. ACCESS_SYNC_DRY_RUN), which wins over the database. The app password is a
-// secret: ACCESS_SYNC_NEXTCLOUD_APP_PASSWORD(_FILE) only. Connection settings apply after a restart; the
-// rest at once.
+// Declared in package.json ("bitbot.config"). Each can be pinned in config/access-sync.yaml, which wins
+// over the database. The app password is a secret: that file only. Connection settings apply after a
+// restart; the rest at once.
 
 let conf: PluginConfig; // bot.config, set by the factory (before any command or setup can run)
 const cfg = {

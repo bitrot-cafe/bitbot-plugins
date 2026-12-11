@@ -40,10 +40,10 @@ Set them from chat (`!admin config access-sync`, then `!admin config set access-
 | `interval_min` | `60` | Minutes between full reconciles (restart to apply) |
 | `dry_run` | `true` | Log "would disable/enable" only; set to `false` to go live |
 
-The app password is a **secret**: it can't be set from chat. Give it as `ACCESS_SYNC_NEXTCLOUD_APP_PASSWORD`
-in the environment, or better as a file with `ACCESS_SYNC_NEXTCLOUD_APP_PASSWORD_FILE=/run/secrets/…`.
-Any other setting can be pinned the same way (`ACCESS_SYNC_<SETTING>`, e.g. `ACCESS_SYNC_DRY_RUN=true`);
-a pinned value wins over chat.
+The app password is a **secret**: it can't be set or seen from chat. It goes in the plugin's config file,
+`config/access-sync.yaml`, which the bot creates the first time it loads the plugin. Until it's filled in,
+the plugin doesn't load; then `!admin plugins start access-sync`. Any other setting can be pinned in the
+same file (uncomment its line, e.g. `dry_run: "true"`); a pinned value wins over chat.
 
 Forgejo (`FORGEJO_ROLE_ID=1570188802620653568`) is phase 2: a second `AccessTarget` in `nextcloud.ts`'s
 interface, once the Fluxer ID → Forgejo username mapping is settled.
