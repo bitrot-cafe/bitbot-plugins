@@ -24,7 +24,6 @@ const cfg = {
   get intervalMin() { return conf.get<number>('interval_min') ?? 60; },
   get dryRun() { return conf.get<boolean>('dry_run') ?? true; },
 };
-const missingList = () => conf.missing().join(', ');
 
 // ---- State ----------------------------------------------------------------------------------------
 
@@ -93,7 +92,7 @@ type Result = { aborted?: string; members?: number; managed?: number; suspend?: 
 
 /** Compare everyone the target manages against the full member list. Refuses to act on bad data. */
 async function reconcile(trigger: string): Promise<Result> {
-  if (!target) return { aborted: `not configured (missing ${missingList()})` };
+  if (!target) return { aborted: 'not started yet' };
   if (reconciling) return { aborted: 'a reconcile is already running' };
   reconciling = true;
   const abort = (why: string): Result => {
@@ -193,9 +192,8 @@ const plugin: PluginFactory = (bot) => {
     run: async (ctx) => {
       const [arg] = ctx.args;
       const uid = arg ? (fluxer.parseUserMention(arg) ?? (/^\d+$/.test(arg) ? arg : null)) : null;
-      const prefix = ctx.prefix;
       if (!uid) return ctx.usage();
-      if (!target) return ctx.reply(`Access sync isn't configured (missing ${missingList()}); see \`${prefix}admin config access-sync\`.`);
+      if (!target) return ctx.reply("Access sync hasn't started yet; try again in a moment.");
       const guild = await centralGuild();
       const member = guild ? await guild.members.fetch(uid).catch(() => null) : null;
       const want = member ? hasRole(member) : false;
@@ -233,8 +231,7 @@ const plugin: PluginFactory = (bot) => {
     commands: [access],
     setup: (ctx) => {
       client = ctx.client;
-      const missing = conf.missing();
-      if (missing.length) return log.warn(`Access sync is off: missing ${missing.join(', ')} (see !admin config access-sync)`);
+      // Its required settings are set: the bot doesn't load it without them.
       target = new NextcloudTarget({ url: cfg.url, user: cfg.user, appPassword: cfg.appPassword, group: cfg.group, markerGroup: cfg.markerGroup });
       listen();
       log.info(`Access sync on${cfg.dryRun ? ' (DRY RUN: logging only)' : ''}, reconciling every ${cfg.intervalMin} min`);
