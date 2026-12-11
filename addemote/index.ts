@@ -275,7 +275,8 @@ const addemote: Command = {
       await menu.removeAllReactions().catch(() => {});
       await menu.edit({ content, embeds: [] }).catch(() => {});
     };
-    const onAbort = () => void close('Closed: the bot is restarting.');
+    // Why: "the bot is shutting down", or "the plugin was stopped" (an admin stopped it while the bot runs).
+    const onAbort = () => void close(`Closed: ${(ctx.signal.reason as Error | undefined)?.message ?? 'the plugin was stopped'}.`);
     const resetIdle = () => {
       clearTimeout(idle);
       idle = setTimeout(() => close('Timed out.'), IDLE_TIMEOUT_MS);
@@ -373,7 +374,7 @@ const addemote: Command = {
     client.on(bot.fluxer.Events.MessageReactionAdd, onReaction);
     client.on(bot.fluxer.Events.MessageReactionAddMany, onReactionMany);
     client.on(bot.fluxer.Events.MessageCreate, onMessage);
-    // The bot is stopping: close the menu rather than leave it looking usable.
+    // The bot or this plugin is stopping: close the menu rather than leave it looking usable.
     ctx.signal.addEventListener('abort', onAbort, { once: true });
     resetIdle();
   },

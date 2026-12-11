@@ -30,9 +30,12 @@ const cfg = {
 let fluxer: BotAPI['fluxer'];
 let client: Client;
 let log: Logger;
+let signal: AbortSignal; // bot.signal: "out of time" (shutdown, a forced stop, or the end of a stop's grace)
 let target: AccessTarget | null = null;
 let timer: NodeJS.Timeout | undefined;
-let reconciling = false;
+let reconciling: Promise<Result> | null = null;
+// The bot can stop and start this plugin while it runs, calling the factory and setup again on this
+// module: the factory resets all of the above (see bitbot's README, "Soft stop").
 
 /** One change at a time per user, so an event and a reconcile can't interleave on the same account. */
 const queues = new Map<string, Promise<void>>();
@@ -91,10 +94,17 @@ function syncUser(uid: string, wantAccess: boolean, reason: string, name?: strin
 type Result = { aborted?: string; members?: number; managed?: number; suspend?: number; restore?: number; adminDisabled?: number };
 
 /** Compare everyone the target manages against the full member list. Refuses to act on bad data. */
-async function reconcile(trigger: string): Promise<Result> {
-  if (!target) return { aborted: 'not started yet' };
-  if (reconciling) return { aborted: 'a reconcile is already running' };
-  reconciling = true;
+function reconcile(trigger: string): Promise<Result> {
+  if (!target) return Promise.resolve({ aborted: 'not started yet' });
+  if (reconciling) return Promise.resolve({ aborted: 'a reconcile is already running' });
+  const run = reconcileNow(trigger, target).finally(() => {
+    if (reconciling === run) reconciling = null;
+  });
+  reconciling = run;
+  return run;
+}
+
+async function reconcileNow(trigger: string, target: AccessTarget): Promise<Result> {
   const abort = (why: string): Result => {
     log.warn(`Access reconcile (${trigger}) aborted, no changes made: ${why}`);
     return { aborted: why };
@@ -132,6 +142,9 @@ async function reconcile(trigger: string): Promise<Result> {
 
     for (const uid of adminDisabled) log.debug(`${uid} is disabled by an admin; leaving it alone`);
     for (const { uid, verdict } of actions) {
+      // Out of time (shutdown, a forced stop): stop between accounts. Each change stands on its own; the
+      // rest are picked up by the next reconcile.
+      if (signal.aborted) return abort('the plugin is stopping');
       const member = members.get(uid);
       const reason = verdict === 'restore' ? 'has the role again' : member ? 'no longer has the role' : 'not in the guild';
       // Re-check against fresh target state inside the per-user queue, in case an event got there first.
@@ -142,8 +155,6 @@ async function reconcile(trigger: string): Promise<Result> {
     return result;
   } catch (error) {
     return abort(`unexpected error: ${(error as Error).message}`);
-  } finally {
-    reconciling = false;
   }
 }
 
@@ -172,6 +183,11 @@ const plugin: PluginFactory = (bot) => {
   fluxer = bot.fluxer;
   conf = bot.config;
   log = bot.log;
+  signal = bot.signal;
+  target = null;
+  timer = undefined;
+  reconciling = null;
+  queues.clear();
   const syncCmd: Command = {
     name: 'sync',
     description: 'Run a reconcile now and report what it did.',
@@ -238,7 +254,13 @@ const plugin: PluginFactory = (bot) => {
       reconcile('startup');
       timer = setInterval(() => reconcile('scheduled'), cfg.intervalMin * 60_000);
     },
-    stop: () => clearInterval(timer),
+    // Finish up: no new reconciles; one under way, and changes queued by events, are awaited (a soft stop
+    // gives up to 30 s; at shutdown the signal has already fired and the reconcile ends between accounts).
+    stop: async () => {
+      clearInterval(timer);
+      // Only waits: a failed change is logged where it happened and retried at the next reconcile.
+      await Promise.allSettled([reconciling, ...queues.values()]);
+    },
   };
 };
 
