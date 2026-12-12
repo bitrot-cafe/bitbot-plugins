@@ -27,6 +27,9 @@ passwords on their next request. Getting the role back re-enables the account. D
 
 ## Settings
 
+These use the plugin's id, `access-sync`; if root runs it under another id (`!root plugins id`), use that one
+instead, in commands and in the config file name.
+
 Set them from chat (`!admin config access-sync`, then `!admin config set access-sync <key> <value>`):
 
 | Setting | Default | |

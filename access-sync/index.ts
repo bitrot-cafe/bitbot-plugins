@@ -6,9 +6,10 @@ import type { BotAPI, Command, Logger, PluginConfig, PluginFactory } from 'bitbo
 import { NextcloudTarget, type AccessTarget } from './nextcloud.js';
 import { decide, maxSuspensions, memberListProblem, plan, type Verdict } from './sync.js';
 
-// ---- Config (declared settings: stored in the bot's database, editable with !admin config access-sync) --
+// ---- Config (declared settings: stored in the bot's database, editable with !admin config <bot.id>) ------
 
-// Declared in package.json ("bitbot.config"). Each can be pinned in config/access-sync.yaml, which wins
+// Declared in package.json ("bitbot.config"). Each can be pinned in config/<bot.id>.yaml (access-sync, unless
+// root gave the plugin another id), which wins
 // over the database. The app password is a secret: that file only. Connection settings apply after a
 // restart; the rest at once.
 
